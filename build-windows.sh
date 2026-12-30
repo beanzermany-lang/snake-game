@@ -20,6 +20,20 @@ clang --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fms-extensions \
     -c windows/winstart.c -o "$libs/winstart.obj"
 "$ar" rcs "$libs/vcruntime.lib" "$libs/winstart.obj"
 
+# The icon: compile it, then have the linker pick it up through a clang wrapper.
+rc=$(command -v llvm-rc || command -v llvm-rc-18)
+(cd assets && "$rc" /fo "$libs/snake.res" snake.rc)
+clang=$(command -v clang)
+cat > "$libs/clang" <<WRAPPER
+#!/bin/sh
+for arg in "\$@"; do
+    case "\$arg" in *.exe) exec "$clang" "\$@" "$libs/snake.res" ;; esac
+done
+exec "$clang" "\$@"
+WRAPPER
+chmod +x "$libs/clang"
+
 mkdir -p dist
 # BLOOD_CPU=x86-64 so the game also runs on CPUs without AVX2.
-BLOOD_CPU=x86-64 LIB="$libs" blood build --target windows-x64 -o dist/snake.exe
+BLOOD_CPU=x86-64 BLOOD_CC="$libs/clang" LIB="$libs" \
+    blood build --target windows-x64 -o dist/snake.exe

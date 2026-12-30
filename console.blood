@@ -92,7 +92,7 @@ pub fn open_console() -> Option<Console> needs { ConsoleSys } {
     let _ = ConsoleSys.set_mode(input, 0x0080 | 0x0008)
 
     let title: Vec<u16> = []
-    for ch in "Rắn săn mồi".chars() {
+    for ch in "Snake".chars() {
         let code: u32 = ch
         title.push(code.to_u16())
     }

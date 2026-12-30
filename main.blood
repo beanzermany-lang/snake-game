@@ -4,6 +4,7 @@ namespace snake
 @derive(Copy, Eq)
 pub enum Action {
     Steer(Dir)
+    Start
     Pause
     Restart
     Quit
@@ -19,6 +20,7 @@ pub fn key_action(key: u16, ctrl: bool) -> Option<Action> {
     if key == 0x28 || key == 'S' { return .Some(.Steer(.Down)) }
     if key == 0x25 || key == 'A' { return .Some(.Steer(.Left)) }
     if key == 0x27 || key == 'D' { return .Some(.Steer(.Right)) }
+    if key == 0x0D { return .Some(.Start) }
     if key == 'P' || key == ' ' { return .Some(.Pause) }
     if key == 'R' { return .Some(.Restart) }
     if key == 'Q' || key == 0x1B { return .Some(.Quit) }
@@ -27,14 +29,15 @@ pub fn key_action(key: u16, ctrl: bool) -> Option<Action> {
 
 priv fn step_ns(game: Game) -> u64 { game.step_ms() * 1_000_000 }
 
-/// Runs until the player quits.
+/// Shows the title screen, then runs until the player quits.
 priv fn play(con: Console) needs { ConsoleSys } {
     let game = Game.new(BOARD_W, BOARD_H, std.perf.now_ns())
+    let on_title: bool = true
     let best: u64 = 0
     let canvas = Canvas.new()
     let seen_cols: u64 = 0
     let seen_rows: u64 = 0
-    let next_move = std.perf.now_ns() + step_ns(game)
+    let next_move: u64 = 0
 
     while true {
         let window = window_of(con)
@@ -45,13 +48,17 @@ priv fn play(con: Console) needs { ConsoleSys } {
             seen_rows = window.rows
         }
         // A window too small to show the board must not move the snake unseen.
-        if !fits && game.state is .Running { game.toggle_pause() }
-        draw(mut canvas, game, best, fits)
+        if !on_title && !fits && game.state is .Running { game.toggle_pause() }
+        if on_title {
+            draw_title(mut canvas, fits)
+        } else {
+            draw(mut canvas, game, best, fits)
+        }
         present(con, window, canvas)
 
         // Wake for the next move while playing; otherwise for keys and resizes.
         let now = std.perf.now_ns()
-        let timeout: u64 = if !(game.state is .Running) {
+        let timeout: u64 = if on_title || !(game.state is .Running) {
             200
         } else if next_move > now {
             (next_move - now) / 1_000_000 + 1
@@ -61,8 +68,18 @@ priv fn play(con: Console) needs { ConsoleSys } {
         wait_for_input(con, timeout.to_u32())
 
         while next_action(con) is .Some(action) {
+            if on_title {
+                if action is .Quit { return }
+                if action is .Start | .Pause {
+                    on_title = false
+                    game = Game.new(BOARD_W, BOARD_H, std.perf.now_ns())
+                    next_move = std.perf.now_ns() + step_ns(game)
+                }
+                continue
+            }
             match action {
                 .Steer(d) => game.turn(d)
+                .Start => ()
                 .Pause => {
                     game.toggle_pause()
                     next_move = std.perf.now_ns() + step_ns(game)
@@ -75,7 +92,7 @@ priv fn play(con: Console) needs { ConsoleSys } {
             }
         }
 
-        if game.state is .Running && std.perf.now_ns() >= next_move {
+        if !on_title && game.state is .Running && std.perf.now_ns() >= next_move {
             game.tick()
             if game.score > best { best = game.score }
             next_move = std.perf.now_ns() + step_ns(game)
@@ -97,7 +114,7 @@ pub fn main() -> u8 {
     if std.os.target() is .Windows {
         provide { ConsoleSys } { run_windows() }
     } else {
-        provide { std.sys.SystemStdio } { std.sys.Stdio.eprintln("Game này chỉ chạy trên Windows.") }
+        provide { std.sys.SystemStdio } { std.sys.Stdio.eprintln("This game runs on Windows only.") }
         1
     }
 }

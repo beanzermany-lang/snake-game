@@ -80,14 +80,14 @@ priv fn Canvas.border(mut c: Canvas) {
 pub fn draw(mut c: Canvas, game: Game, best: u64, fits: bool) {
     c.clear()
     if !fits {
-        c.put(0, 0, "Cửa sổ quá nhỏ.", YELLOW)
-        c.put(0, 1, "Cần ${VIEW_W}x${VIEW_H} ký tự.", YELLOW)
-        c.put(0, 2, "Q: thoát", SILVER)
+        c.put(0, 0, "Window too small.", YELLOW)
+        c.put(0, 1, "Need ${VIEW_W}x${VIEW_H} characters.", YELLOW)
+        c.put(0, 2, "Q: quit", SILVER)
         return
     }
-    c.put(0, 0, "RẮN SĂN MỒI", GREEN)
-    c.put(36, 0, "Điểm: ${game.score}", WHITE)
-    c.put(50, 0, "Kỷ lục: ${best}", YELLOW)
+    c.put(0, 0, "SNAKE", GREEN)
+    c.put(36, 0, "Score: ${game.score}", WHITE)
+    c.put(50, 0, "Best: ${best}", YELLOW)
     c.border()
 
     c.block(game.food, RED)
@@ -96,19 +96,52 @@ pub fn draw(mut c: Canvas, game: Game, best: u64, fits: bool) {
         c.block(game.body[i], color)
     }
 
-    c.put(2, VIEW_H - 1, "Mũi tên/WASD: đi   P: tạm dừng   R: chơi lại   Q: thoát", SILVER)
+    c.put(2, VIEW_H - 1, "Arrows/WASD: move   P: pause   R: restart   Q: quit", SILVER)
 
     let middle: u64 = 2 + BOARD_H / 2 - 1
     match game.state {
         .Running => ()
-        .Paused => c.banner(middle, " TẠM DỪNG - nhấn P để tiếp tục ", CYAN)
+        .Paused => c.banner(middle, " PAUSED - press P to continue ", CYAN)
         .Over => {
-            c.banner(middle, " THUA RỒI! Điểm: ${game.score} ", RED)
-            c.banner(middle + 2, " Nhấn R để chơi lại, Q để thoát ", WHITE)
+            c.banner(middle, " GAME OVER! Score: ${game.score} ", RED)
+            c.banner(middle + 2, " Press R to restart, Q to quit ", WHITE)
         }
         .Won => {
-            c.banner(middle, " BẠN THẮNG! ", GREEN)
-            c.banner(middle + 2, " Nhấn R để chơi lại, Q để thoát ", WHITE)
+            c.banner(middle, " YOU WIN! ", GREEN)
+            c.banner(middle + 2, " Press R to restart, Q to quit ", WHITE)
         }
     }
+}
+
+/// One row of the title logo: each `#` is drawn two columns wide, in white.
+priv fn Canvas.logo_row(mut c: Canvas, row: u64, pattern: str) {
+    let col: u64 = 7
+    for ch in pattern.chars() {
+        let code: u32 = ch
+        if code == '#' { c.put(col, row, "██", WHITE) }
+        col += 2
+    }
+}
+
+/// The start screen: a monochrome logo and the controls.
+pub fn draw_title(mut c: Canvas, fits: bool) {
+    c.clear()
+    if !fits {
+        c.put(0, 0, "Window too small.", YELLOW)
+        c.put(0, 1, "Need ${VIEW_W}x${VIEW_H} characters.", YELLOW)
+        c.put(0, 2, "Q: quit", SILVER)
+        return
+    }
+    c.border()
+    //            S    N    A    K    E
+    c.logo_row(3, "#### #  # #### #  # ####")
+    c.logo_row(4, "#    ## # #  # # #  #   ")
+    c.logo_row(5, "#### # ## #### ##   ### ")
+    c.logo_row(6, "   # #  # #  # # #  #   ")
+    c.logo_row(7, "#### #  # #  # #  # ####")
+    c.banner(9, "████████████████  ██", SILVER)
+    c.banner(12, "Press ENTER or SPACE to start", WHITE)
+    c.put(15, 15, "Arrows / WASD    move", SILVER)
+    c.put(15, 16, "P / R            pause / restart", SILVER)
+    c.put(15, 17, "Q / Esc          quit", SILVER)
 }

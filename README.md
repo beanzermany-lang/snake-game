@@ -1,47 +1,61 @@
-# Rắn săn mồi viết bằng Blood
+<img src="assets/logo.png" alt="Snake logo" width="96">
 
-Game console cho Windows 10/11 (x86-64), viết bằng [Blood](https://github.com/anomalyco/blood) 0.0.26.
-Blood còn ở giai đoạn pre-alpha nên cú pháp có thể đổi ở bản sau.
+# Snake, written in Blood
 
-## Cách chơi
+A console Snake game for Windows 10/11 (x86-64), written in
+[Blood](https://github.com/anomalyco/blood) 0.0.26. Blood is pre-alpha, so later versions may
+need changes to the syntax.
 
-Chạy `snake.exe`. Cửa sổ cần tối thiểu 62x22 ký tự.
+## Play
 
-| Phím | Tác dụng |
+Run `snake.exe` and press Enter. The window must be at least 62x22 characters.
+
+| Key | Action |
 |---|---|
-| Mũi tên hoặc W A S D | Đổi hướng |
-| P hoặc Space | Tạm dừng / tiếp tục |
-| R | Chơi lại |
-| Q, Esc hoặc Ctrl+C | Thoát |
+| Enter or Space | Start |
+| Arrows or W A S D | Steer |
+| P or Space | Pause / resume |
+| R | Restart |
+| Q, Esc or Ctrl+C | Quit |
 
-Mỗi mồi được 10 điểm, rắn dài thêm một ô và chạy nhanh hơn. Đâm vào tường hoặc thân là thua.
+Each bite is worth 10 points, makes the snake longer and makes it faster.
+Hitting a wall or yourself ends the game.
 
-## Mã nguồn
+## Push to GitHub
 
-| File | Nội dung |
+With [Git](https://git-scm.com) and the [GitHub CLI](https://cli.github.com) installed and
+signed in (`gh auth login`), double-click `push.bat`, or run:
+
+```bat
+push.bat [repo-name] [private|public]
+```
+
+It commits your changes, creates the repository if it does not exist (`snake-game`, private,
+by default) and pushes. It never force-pushes.
+
+## Source
+
+| File | Contents |
 |---|---|
-| `game.blood` | Luật chơi, không phụ thuộc màn hình hay đồng hồ |
-| `view.blood` | Vẽ một khung hình vào mảng ô ký tự |
-| `console.blood` | Gọi API console của Windows (`kernel32`) |
-| `main.blood` | Phím bấm và vòng lặp game |
-| `game_tests.blood` | Test |
-| `windows/winstart.c` | Mã khởi động, chỉ dùng khi build chéo từ Linux |
+| `game.blood` | Game rules, with no screen or clock |
+| `view.blood` | Draws a frame and the title screen |
+| `console.blood` | Windows console API calls (`kernel32`) |
+| `main.blood` | Keys and the game loop |
+| `game_tests.blood` | Tests |
+| `assets/` | Logo and `.exe` icon |
+| `windows/winstart.c` | Startup code, only for cross-building from Linux |
 
 ## Build
 
-Chạy test:
+Run the tests with `blood test`.
 
-```sh
-blood test
-```
-
-Trên Linux (cách đã dùng để tạo file `.exe`):
+On Linux (how the released `.exe` is built):
 
 ```sh
 ./build-windows.sh
 ```
 
-Trên Windows: cài Blood theo
-[hướng dẫn cho Windows](https://github.com/anomalyco/blood/blob/HEAD/docs/windows-bootstrap.md)
-(cần Clang, `lld-link`, MSVC Build Tools và Windows SDK), rồi chạy `blood build -o snake.exe`.
-Cách này chưa được thử.
+On Windows: set up Blood with the
+[Windows guide](https://github.com/anomalyco/blood/blob/HEAD/docs/windows-bootstrap.md)
+(Clang, `lld-link`, MSVC Build Tools and the Windows SDK), then run `blood build -o snake.exe`.
+This route has not been tried, and it does not add the icon.

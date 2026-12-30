@@ -130,6 +130,7 @@ test "keys map to actions" {
     assert key_action('A', false) == .Some(.Steer(.Left))
     assert key_action('C', true) == .Some(.Quit)
     assert key_action('Z', false) == .None
+    assert key_action(0x0D, false) == .Some(.Start)
 }
 
 test "the frame fits an 80x25 console" {
@@ -142,9 +143,9 @@ test "the frame shows the score, the snake and the food" {
     let game = start()
     let canvas = Canvas.new()
     draw(mut canvas, game, 40, true)
-    assert canvas.reads(0, 0, "RẮN SĂN MỒI")
-    assert canvas.reads(36, 0, "Điểm: 0")
-    assert canvas.reads(50, 0, "Kỷ lục: 40")
+    assert canvas.reads(0, 0, "SNAKE")
+    assert canvas.reads(36, 0, "Score: 0")
+    assert canvas.reads(50, 0, "Best: 40")
     assert canvas.reads(1, 2, "██")
     assert canvas.reads(1 + 4 * 2, 2 + 4, "██")
 }
@@ -152,5 +153,13 @@ test "the frame shows the score, the snake and the food" {
 test "a small window asks for a bigger one" {
     let canvas = Canvas.new()
     draw(mut canvas, start(), 0, false)
-    assert canvas.reads(0, 0, "Cửa sổ quá nhỏ.")
+    assert canvas.reads(0, 0, "Window too small.")
+}
+
+test "the title screen shows the logo and how to start" {
+    let canvas = Canvas.new()
+    draw_title(mut canvas, true)
+    // Top bar of the "S", and the gap before the "N".
+    assert canvas.reads(7, 3, "████████  ██")
+    assert canvas.reads(16, 12, "Press ENTER or SPACE to start")
 }
