@@ -1,0 +1,173 @@
+/// The Windows console: its own screen buffer, block writes and key events.
+/// Works in Windows Terminal and in the classic console, with no escape codes.
+namespace snake
+
+@repr(C)
+@derive(Copy)
+pub struct SmallRect {
+    left: i16
+    top: i16
+    right: i16
+    bottom: i16
+}
+
+@repr(C)
+@derive(Copy)
+pub struct CursorInfo {
+    size: u32
+    visible: i32
+}
+
+pub extern service ConsoleSys {
+    @target(os: "windows")
+    fn std_handle(which: i32) -> u64 = "GetStdHandle";
+    @target(os: "windows")
+    fn get_mode(handle: u64, mut mode: u32) -> i32 = "GetConsoleMode";
+    @target(os: "windows")
+    fn set_mode(handle: u64, mode: u32) -> i32 = "SetConsoleMode";
+    @target(os: "windows")
+    fn create_buffer(access: u32, share: u32, security: u64, flags: u32, data: u64) -> u64 = "CreateConsoleScreenBuffer";
+    @target(os: "windows")
+    fn activate(handle: u64) -> i32 = "SetConsoleActiveScreenBuffer";
+    @target(os: "windows")
+    fn close_handle(handle: u64) -> i32 = "CloseHandle";
+    @target(os: "windows")
+    fn buffer_info(handle: u64, mut info: std.sys.WinConsoleScreenBufferInfo) -> i32 = "GetConsoleScreenBufferInfo";
+    @target(os: "windows")
+    fn set_cursor(handle: u64, info: CursorInfo) -> i32 = "SetConsoleCursorInfo";
+    @target(os: "windows")
+    fn fill_char(handle: u64, ch: u16, count: u32, at: u32, mut written: u32) -> i32 = "FillConsoleOutputCharacterW";
+    @target(os: "windows")
+    fn fill_attr(handle: u64, attr: u16, count: u32, at: u32, mut written: u32) -> i32 = "FillConsoleOutputAttribute";
+    // COORD is two i16 passed by value, so it travels as one u32: x low, y high.
+    @target(os: "windows")
+    fn write_cells(handle: u64, @ptr cells: [Cell], size: u32, from: u32, mut area: SmallRect) -> i32 = "WriteConsoleOutputW";
+    @target(os: "windows")
+    fn wait(handle: u64, timeout_ms: u32) -> u32 = "WaitForSingleObject";
+    @target(os: "windows")
+    fn pending(handle: u64, mut count: u32) -> i32 = "GetNumberOfConsoleInputEvents";
+    @target(os: "windows")
+    fn read_input(handle: u64, mut record: std.sys.WinInputRecord, len: u32, mut read: u32) -> i32 = "ReadConsoleInputW";
+    @target(os: "windows")
+    fn set_title(@ptr title: [u16]) -> i32 = "SetConsoleTitleW";
+}
+
+const INVALID_HANDLE: u64 = 18_446_744_073_709_551_615
+
+/// Handles of an open game screen, and what to restore afterwards.
+@derive(Copy)
+pub struct Console {
+    input: u64
+    original: u64
+    screen: u64
+    input_mode: u32
+}
+
+@derive(Copy)
+pub struct Window {
+    cols: u64
+    rows: u64
+    left: u64
+    top: u64
+}
+
+priv fn coord(x: u64, y: u64) -> u32 { ((y << 16) | (x & 0xffff)).to_u32() }
+
+/// `None` when the program is not attached to a console (output redirected).
+pub fn open_console() -> Option<Console> needs { ConsoleSys } {
+    let input = ConsoleSys.std_handle(-10)
+    let original = ConsoleSys.std_handle(-11)
+    let input_mode: u32 = 0
+    let output_mode: u32 = 0
+    if ConsoleSys.get_mode(input, mut input_mode) == 0 { return .None }
+    if ConsoleSys.get_mode(original, mut output_mode) == 0 { return .None }
+
+    // A separate screen buffer leaves the player's console text untouched.
+    let screen = ConsoleSys.create_buffer(0xC000_0000, 3, 0, 1, 0)
+    if screen == INVALID_HANDLE { return .None }
+    let _ = ConsoleSys.activate(screen)
+
+    // EXTENDED_FLAGS without QUICK_EDIT: a mouse click must not freeze the game.
+    // Without PROCESSED_INPUT, Ctrl+C arrives as a key and we can exit cleanly.
+    let _ = ConsoleSys.set_mode(input, 0x0080 | 0x0008)
+
+    let title: Vec<u16> = []
+    for ch in "Rắn săn mồi".chars() {
+        let code: u32 = ch
+        title.push(code.to_u16())
+    }
+    title.push(0)
+    let _ = ConsoleSys.set_title(title.view_of())
+
+    .Some(Console { input, original, screen, input_mode })
+}
+
+pub fn close_console(con: Console) needs { ConsoleSys } {
+    let _ = ConsoleSys.set_mode(con.input, con.input_mode)
+    let _ = ConsoleSys.activate(con.original)
+    let _ = ConsoleSys.close_handle(con.screen)
+}
+
+/// The visible part of the screen buffer.
+pub fn window_of(con: Console) -> Window needs { ConsoleSys } {
+    let info = std.sys.WinConsoleScreenBufferInfo {
+        size_x: 0, size_y: 0, cur_x: 0, cur_y: 0, attrs: 0,
+        win_left: 0, win_top: 0, win_right: 0, win_bottom: 0, max_x: 0, max_y: 0,
+    }
+    if ConsoleSys.buffer_info(con.screen, mut info) == 0 { return Window { cols: 80, rows: 25, left: 0, top: 0 } }
+    Window {
+        cols: (info.win_right - info.win_left + 1).to_u64(),
+        rows: (info.win_bottom - info.win_top + 1).to_u64(),
+        left: info.win_left.to_u64(),
+        top: info.win_top.to_u64(),
+    }
+}
+
+/// Blanks the window and hides the cursor; needed at start and after a resize.
+pub fn wipe(con: Console, window: Window) needs { ConsoleSys } {
+    let written: u32 = 0
+    for row in 0..window.rows {
+        let at = coord(window.left, window.top + row)
+        let _ = ConsoleSys.fill_char(con.screen, ' ', window.cols.to_u32(), at, mut written)
+        let _ = ConsoleSys.fill_attr(con.screen, 7, window.cols.to_u32(), at, mut written)
+    }
+    let _ = ConsoleSys.set_cursor(con.screen, CursorInfo { size: 1, visible: 0 })
+}
+
+/// Writes the whole frame in one call, centred, so there is no flicker.
+pub fn present(con: Console, window: Window, canvas: Canvas) needs { ConsoleSys } {
+    let dx: u64 = if window.cols > VIEW_W { (window.cols - VIEW_W) / 2 } else { 0 }
+    let dy: u64 = if window.rows > VIEW_H { (window.rows - VIEW_H) / 2 } else { 0 }
+    let left = window.left + dx
+    let top = window.top + dy
+    let area = SmallRect {
+        left: left.to_i64().to_i16(),
+        top: top.to_i64().to_i16(),
+        right: (left + VIEW_W - 1).to_i64().to_i16(),
+        bottom: (top + VIEW_H - 1).to_i64().to_i16(),
+    }
+    let _ = ConsoleSys.write_cells(con.screen, canvas.cells.view_of(), coord(VIEW_W, VIEW_H), 0, mut area)
+}
+
+/// Sleeps until a console event arrives or `timeout_ms` passes.
+pub fn wait_for_input(con: Console, timeout_ms: u32) needs { ConsoleSys } {
+    let _ = ConsoleSys.wait(con.input, timeout_ms)
+}
+
+/// The next key press that means something, or `None` once the queue is empty.
+pub fn next_action(con: Console) -> Option<Action> needs { ConsoleSys } {
+    while true {
+        let waiting: u32 = 0
+        if ConsoleSys.pending(con.input, mut waiting) == 0 || waiting == 0 { break }
+        let record = std.sys.WinInputRecord { event_type: 0, pad: 0, d0: 0, d1: 0, d2: 0, d3: 0 }
+        let read: u32 = 0
+        if ConsoleSys.read_input(con.input, mut record, 1, mut read) == 0 || read == 0 { break }
+        // KEY_EVENT (1) with the key going down. d1 high half is the virtual key.
+        if record.event_type == 1 && record.d0 != 0 {
+            let key = (record.d1 >> 16).to_u16()
+            let ctrl = (record.d3 & 0x000C) != 0
+            if key_action(key, ctrl) is .Some(action) { return .Some(action) }
+        }
+    }
+    .None
+}

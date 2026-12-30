@@ -1,0 +1,156 @@
+namespace snake
+
+/// Whether `s` is on screen starting at column `x` of row `y`.
+priv fn Canvas.reads(c: Canvas, x: u64, y: u64, s: str) -> bool {
+    let col = x
+    for ch in s.chars() {
+        let code: u32 = ch
+        if col >= VIEW_W || c.cells[y * VIEW_W + col].ch != code.to_u16() { return false }
+        col += 1
+    }
+    true
+}
+
+priv fn start() -> Game {
+    let game = Game.new(10, 8, 1)
+    // Out of the way, so a move never eats by accident.
+    game.food = Point { x: 0, y: 0 }
+    game
+}
+
+test "starts three long, heading right" {
+    let game = start()
+    assert game.body.len() == 3
+    assert game.head() == Point { x: 4, y: 4 }
+    assert game.dir == .Right
+    assert game.state is .Running
+}
+
+test "moves one cell and keeps its length" {
+    let game = start()
+    game.tick()
+    assert game.head() == Point { x: 5, y: 4 }
+    assert game.body.len() == 3
+}
+
+test "eating grows the snake, scores and places new food" {
+    let game = start()
+    game.food = Point { x: 5, y: 4 }
+    game.tick()
+    assert game.body.len() == 4
+    assert game.score == 10
+    assert !game.occupies(game.food)
+}
+
+test "cannot reverse into itself" {
+    let game = start()
+    game.turn(.Left)
+    game.tick()
+    assert game.head() == Point { x: 5, y: 4 }
+    assert game.state is .Running
+}
+
+test "two quick turns are both applied" {
+    let game = start()
+    game.turn(.Up)
+    game.turn(.Left)
+    game.tick()
+    assert game.head() == Point { x: 4, y: 3 }
+    game.tick()
+    assert game.head() == Point { x: 3, y: 3 }
+}
+
+test "hitting the wall ends the game" {
+    let game = start()
+    for i in 0..5 { game.tick() }
+    assert game.head() == Point { x: 9, y: 4 }
+    assert game.state is .Running
+    game.tick()
+    assert game.state is .Over
+}
+
+test "running into the body ends the game" {
+    let game = start()
+    game.food = Point { x: 5, y: 4 }
+    game.tick()
+    game.food = Point { x: 6, y: 4 }
+    game.tick()
+    game.food = Point { x: 0, y: 0 }
+    game.turn(.Up)
+    game.tick()
+    game.turn(.Left)
+    game.tick()
+    game.turn(.Down)
+    game.tick()
+    assert game.state is .Over
+}
+
+test "may move into the cell the tail is leaving" {
+    let game = start()
+    game.food = Point { x: 5, y: 4 }
+    game.tick()
+    game.food = Point { x: 0, y: 0 }
+    game.turn(.Up)
+    game.tick()
+    game.turn(.Left)
+    game.tick()
+    game.turn(.Down)
+    game.tick()
+    assert game.state is .Running
+}
+
+test "pause stops the snake" {
+    let game = start()
+    game.toggle_pause()
+    game.tick()
+    assert game.head() == Point { x: 4, y: 4 }
+    game.toggle_pause()
+    game.tick()
+    assert game.head() == Point { x: 5, y: 4 }
+}
+
+test "speed rises with score and stops at the limit" {
+    let game = start()
+    assert game.step_ms() == 150
+    game.score = 100
+    assert game.step_ms() == 120
+    game.score = 5000
+    assert game.step_ms() == 60
+}
+
+test "food never lands on the snake" (seed: u64) {
+    let game = Game.new(8, 3, seed)
+    assert !game.occupies(game.food)
+    assert game.food.x < 8
+    assert game.food.y < 3
+}
+
+test "keys map to actions" {
+    assert key_action(0x26, false) == .Some(.Steer(.Up))
+    assert key_action('A', false) == .Some(.Steer(.Left))
+    assert key_action('C', true) == .Some(.Quit)
+    assert key_action('Z', false) == .None
+}
+
+test "the frame fits an 80x25 console" {
+    assert VIEW_W == BOARD_W * 2 + 2
+    assert VIEW_H == BOARD_H + 4
+    assert VIEW_W <= 80 && VIEW_H <= 25
+}
+
+test "the frame shows the score, the snake and the food" {
+    let game = start()
+    let canvas = Canvas.new()
+    draw(mut canvas, game, 40, true)
+    assert canvas.reads(0, 0, "RẮN SĂN MỒI")
+    assert canvas.reads(36, 0, "Điểm: 0")
+    assert canvas.reads(50, 0, "Kỷ lục: 40")
+    assert canvas.reads(1, 2, "██")
+    assert canvas.reads(1 + 4 * 2, 2 + 4, "██")
+}
+
+test "a small window asks for a bigger one" {
+    let canvas = Canvas.new()
+    draw(mut canvas, start(), 0, false)
+    assert canvas.reads(0, 0, "Cửa sổ quá nhỏ.")
+}

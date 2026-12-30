@@ -1,0 +1,167 @@
+/// Game rules only: no terminal, no clock, so every rule can be tested.
+namespace snake
+
+/// Board size in cells. A cell is drawn two columns wide so it looks square.
+pub const BOARD_W: u64 = 30
+pub const BOARD_H: u64 = 18
+
+@derive(Copy, Eq)
+pub enum Dir {
+    Up
+    Down
+    Left
+    Right
+}
+
+@derive(Copy, Eq)
+pub struct Point {
+    x: u64
+    y: u64
+}
+
+@derive(Copy, Eq)
+pub enum State {
+    Running
+    Paused
+    Over
+    Won
+}
+
+/// The whole game. `body` runs from the tail (index 0) to the head (last).
+pub struct Game {
+    width: u64
+    height: u64
+    body: Vec<Point>
+    dir: Dir
+    turns: Vec<Dir>
+    food: Point
+    score: u64
+    state: State
+    rng: u64
+}
+
+pub fn Dir.opposite(d: Dir) -> Dir {
+    match d {
+        .Up => .Down
+        .Down => .Up
+        .Left => .Right
+        .Right => .Left
+    }
+}
+
+pub fn Game.new(width: u64, height: u64, seed: u64) -> Game {
+    let y = height / 2
+    let x = width / 4
+    let body: Vec<Point> = []
+    body.push(Point { x, y })
+    body.push(Point { x: x + 1, y })
+    body.push(Point { x: x + 2, y })
+    let turns: Vec<Dir> = []
+    let game = Game {
+        width,
+        height,
+        body,
+        dir: .Right,
+        turns,
+        food: Point { x: 0, y: 0 },
+        score: 0,
+        state: .Running,
+        rng: seed,
+    }
+    game.place_food()
+    game
+}
+
+pub fn Game.head(g: Game) -> Point { g.body[g.body.len() - 1] }
+
+pub fn Game.occupies(g: Game, p: Point) -> bool {
+    for i in 0..g.body.len() {
+        if g.body[i] == p { return true }
+    }
+    false
+}
+
+/// Queues a turn. Up to two are kept, so a quick "up then left" is not lost
+/// between two moves. A turn straight back into the neck is ignored.
+pub fn Game.turn(mut g: Game, d: Dir) {
+    if !(g.state is .Running) || g.turns.len() >= 2 { return }
+    let last = if g.turns.len() > 0 { g.turns[g.turns.len() - 1] } else { g.dir }
+    if d == last || d == last.opposite() { return }
+    g.turns.push(d)
+}
+
+/// Moves the snake one cell.
+pub fn Game.tick(mut g: Game) {
+    if !(g.state is .Running) { return }
+    if g.turns.try_remove(0) is .Some(d) { g.dir = d }
+
+    let head = g.head()
+    let hits_wall = match g.dir {
+        .Up => head.y == 0
+        .Down => head.y + 1 >= g.height
+        .Left => head.x == 0
+        .Right => head.x + 1 >= g.width
+    }
+    if hits_wall {
+        g.state = .Over
+        return
+    }
+
+    let next = match g.dir {
+        .Up => Point { x: head.x, y: head.y - 1 }
+        .Down => Point { x: head.x, y: head.y + 1 }
+        .Left => Point { x: head.x - 1, y: head.y }
+        .Right => Point { x: head.x + 1, y: head.y }
+    }
+    let eats = next == g.food
+
+    // The tail leaves its cell on this move unless the snake is growing.
+    let first: u64 = if eats { 0 } else { 1 }
+    for i in first..g.body.len() {
+        if g.body[i] == next {
+            g.state = .Over
+            return
+        }
+    }
+
+    if !eats { let _ = g.body.try_remove(0) }
+    g.body.push(next)
+    if eats {
+        g.score += 10
+        g.place_food()
+    }
+}
+
+pub fn Game.toggle_pause(mut g: Game) {
+    match g.state {
+        .Running => g.state = .Paused
+        .Paused => g.state = .Running
+        .Over | .Won => ()
+    }
+}
+
+/// Milliseconds between moves: faster with every bite, never below 60.
+pub fn Game.step_ms(g: Game) -> u64 {
+    let eaten = g.score / 10
+    if eaten >= 30 { 60 } else { 150 - eaten * 3 }
+}
+
+@overflow(wrap)
+priv fn next_random(x: u64) -> u64 { x * 6364136223846793005 + 1442695040888963407 }
+
+/// Puts food on a random free cell, or ends the game as won if none is left.
+priv fn Game.place_food(mut g: Game) {
+    let open: Vec<Point> = []
+    for y in 0..g.height {
+        for x in 0..g.width {
+            let p = Point { x, y }
+            if !g.occupies(p) { open.push(p) }
+        }
+    }
+    if open.len() == 0 {
+        g.state = .Won
+        return
+    }
+    g.rng = next_random(g.rng)
+    g.food = open[(g.rng >> 33) % open.len()]
+}

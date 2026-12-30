@@ -1,0 +1,15 @@
+Package {
+    name: "snake"
+    version: "0.1.0"
+    entry: "snake.main"
+    // The game calls the Windows console API (kernel32) directly.
+    ffi: Ffi {
+        symbols: [
+            "GetStdHandle", "GetConsoleMode", "SetConsoleMode", "CreateConsoleScreenBuffer",
+            "SetConsoleActiveScreenBuffer", "CloseHandle", "GetConsoleScreenBufferInfo",
+            "SetConsoleCursorInfo", "FillConsoleOutputCharacterW", "FillConsoleOutputAttribute",
+            "WriteConsoleOutputW", "WaitForSingleObject", "GetNumberOfConsoleInputEvents",
+            "ReadConsoleInputW", "SetConsoleTitleW",
+        ]
+    }
+}

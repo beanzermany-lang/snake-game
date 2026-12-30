@@ -1,0 +1,114 @@
+/// Draws one frame into a block of console cells. Pure, so tests can read it.
+namespace snake
+
+/// Columns and rows of the frame: two columns a cell plus the border,
+/// then the board plus the border, the score line and the key help.
+pub const VIEW_W: u64 = 62
+pub const VIEW_H: u64 = 22
+
+// Windows console colour attributes (foreground only, black background).
+const GRAY: u16 = 8
+const SILVER: u16 = 7
+const GREEN: u16 = 10
+const CYAN: u16 = 11
+const RED: u16 = 12
+const YELLOW: u16 = 14
+const WHITE: u16 = 15
+
+/// One console cell, laid out like the Win32 `CHAR_INFO`.
+@repr(C)
+@derive(Eq, Copy)
+pub struct Cell {
+    ch: u16
+    attr: u16
+}
+
+/// `VIEW_W` by `VIEW_H` cells, row by row.
+pub struct Canvas {
+    cells: Vec<Cell>
+}
+
+pub fn Canvas.new() -> Canvas {
+    Canvas { cells: Vec.filled(VIEW_W * VIEW_H, Cell { ch: ' ', attr: SILVER }) }
+}
+
+pub fn Canvas.clear(mut c: Canvas) {
+    for i in 0..c.cells.len() { c.cells[i] = Cell { ch: ' ', attr: SILVER } }
+}
+
+/// Writes `s` from column `x` of row `y`; what does not fit is dropped.
+pub fn Canvas.put(mut c: Canvas, x: u64, y: u64, s: str, color: u16) {
+    if y >= VIEW_H { return }
+    let col = x
+    for ch in s.chars() {
+        if col >= VIEW_W { return }
+        let code: u32 = ch
+        c.cells[y * VIEW_W + col] = Cell { ch: code.to_u16(), attr: color }
+        col += 1
+    }
+}
+
+priv fn Canvas.banner(mut c: Canvas, row: u64, s: str, color: u16) {
+    let width: u64 = 0
+    for ch in s.chars() { width += 1 }
+    c.put((VIEW_W - width) / 2, row, s, color)
+}
+
+/// One board cell. The board starts inside the border, at column 1 of row 2.
+priv fn Canvas.block(mut c: Canvas, p: Point, color: u16) {
+    c.put(1 + p.x * 2, 2 + p.y, "██", color)
+}
+
+priv fn Canvas.border(mut c: Canvas) {
+    let top: u64 = 1
+    let bottom: u64 = top + BOARD_H + 1
+    for x in 1..(VIEW_W - 1) {
+        c.put(x, top, "─", GRAY)
+        c.put(x, bottom, "─", GRAY)
+    }
+    for y in (top + 1)..bottom {
+        c.put(0, y, "│", GRAY)
+        c.put(VIEW_W - 1, y, "│", GRAY)
+    }
+    c.put(0, top, "┌", GRAY)
+    c.put(VIEW_W - 1, top, "┐", GRAY)
+    c.put(0, bottom, "└", GRAY)
+    c.put(VIEW_W - 1, bottom, "┘", GRAY)
+}
+
+/// `fits` is false when the window is smaller than the frame.
+pub fn draw(mut c: Canvas, game: Game, best: u64, fits: bool) {
+    c.clear()
+    if !fits {
+        c.put(0, 0, "Cửa sổ quá nhỏ.", YELLOW)
+        c.put(0, 1, "Cần ${VIEW_W}x${VIEW_H} ký tự.", YELLOW)
+        c.put(0, 2, "Q: thoát", SILVER)
+        return
+    }
+    c.put(0, 0, "RẮN SĂN MỒI", GREEN)
+    c.put(36, 0, "Điểm: ${game.score}", WHITE)
+    c.put(50, 0, "Kỷ lục: ${best}", YELLOW)
+    c.border()
+
+    c.block(game.food, RED)
+    for i in 0..game.body.len() {
+        let color: u16 = if i + 1 == game.body.len() { YELLOW } else { GREEN }
+        c.block(game.body[i], color)
+    }
+
+    c.put(2, VIEW_H - 1, "Mũi tên/WASD: đi   P: tạm dừng   R: chơi lại   Q: thoát", SILVER)
+
+    let middle: u64 = 2 + BOARD_H / 2 - 1
+    match game.state {
+        .Running => ()
+        .Paused => c.banner(middle, " TẠM DỪNG - nhấn P để tiếp tục ", CYAN)
+        .Over => {
+            c.banner(middle, " THUA RỒI! Điểm: ${game.score} ", RED)
+            c.banner(middle + 2, " Nhấn R để chơi lại, Q để thoát ", WHITE)
+        }
+        .Won => {
+            c.banner(middle, " BẠN THẮNG! ", GREEN)
+            c.banner(middle + 2, " Nhấn R để chơi lại, Q để thoát ", WHITE)
+        }
+    }
+}
